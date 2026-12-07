@@ -556,6 +556,16 @@ private fun factory(
                         val showCloseButton = !it.isRootLayout
                         LayoutOptions(showCloseButton)
                     },
+                    // The keyboard's defaults, minus the microphone key: nothing here dictates.
+                    keyboardOptionsFlow = MutableStateFlow(
+                        KeyboardOptions(
+                            defaultEmojis,
+                            displayReturn = true,
+                            displayVoice = false,
+                            enableKeyAnimation = true,
+                            swipeEnabled = false,
+                        )
+                    ),
                 )
             }
             return vm as T
