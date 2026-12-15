@@ -43,11 +43,16 @@ fun formatDepartureDetail(
     departure: Departure,
     strings: SanntidStrings,
     showPlatform: Boolean = false,
+    showMinutes: Boolean = true,
+    /** "+2 min" instead of "+2 min forsinket", where the text is large. */
+    shortDelay: Boolean = false,
 ): String {
     val parts = buildList {
         add(formatDepartureTime(departure, strings))
-        formatMinutes(departure, strings).takeIf { it.isNotBlank() }?.let { add(it) }
-        formatDelay(departure, strings)?.let { add(it) }
+        if (showMinutes) formatMinutes(departure, strings).takeIf { it.isNotBlank() }?.let { add(it) }
+        formatDelay(departure, strings)?.let {
+            add(if (shortDelay) "+${strings.minutes(departure.delayMinutes)}" else it)
+        }
         if (showPlatform && departure.platform.isNotBlank()) {
             add(strings.platform(departure.mode, departure.platform))
         }
@@ -55,16 +60,6 @@ fun formatDepartureDetail(
     }
     return parts.joinToString("  ·  ")
 }
-
-/** The heading above one direction: "Retning øst  ·  spor 1". */
-fun formatSectionHeading(section: DirectionSection, mode: TransportMode, strings: SanntidStrings): String? {
-    val direction = section.directionText?.let { strings.direction(directionTarget(it)) } ?: return null
-    return listOfNotNull(direction, section.platform?.let { strings.platform(mode, it) }).joinToString("  ·  ")
-}
-
-/** "tog retning Drammen" / "Retning øst" → "Drammen" / "øst". */
-internal fun directionTarget(text: String): String =
-    text.substring(text.lowercase().indexOf("retning ") + "retning ".length).trim()
 
 /** Where the followed vehicle is, in one line. */
 fun formatTripPosition(trip: Trip, strings: SanntidStrings): String = when (val position = trip.position) {

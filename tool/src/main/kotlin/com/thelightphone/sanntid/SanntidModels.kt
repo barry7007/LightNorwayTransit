@@ -67,7 +67,8 @@ data class Departure(
     val delayMinutes: Long,
     /** Platform, track or stop letter as signed ("1", "B"); blank if unknown. */
     val platform: String = "",
-    /** Entur's own text for the platform, e.g. "Retning øst"; null unless it is a direction. */
+    /** Entur's own text for the platform, e.g. "Retning øst"; null unless it is a direction.
+     *  The metro's ring lines make it a better guide than [directionType]. */
     val directionText: String? = null,
     /** Entur's inbound/outbound, only used to count departures per direction. */
     val directionType: String = "",
@@ -80,60 +81,25 @@ data class Departure(
 /** Departures for one [TransportMode], already sorted and capped. */
 data class ModeGroup(
     val mode: TransportMode,
-    val sections: List<DirectionSection>,
-)
-
-/**
- * The departures under one heading. [directionText] is null when the mode is one plain list.
- * [platform] is set when every departure leaves from the same one, so the heading can carry it.
- */
-data class DirectionSection(
-    val directionText: String?,
-    val platform: String?,
     val departures: List<Departure>,
 )
 
 /**
  * Buckets departures into [ModeGroup]s in the fixed [TransportMode] order, following
- * [settings]. Modes with nothing left to show are dropped.
- *
- * Headings come from Entur's platform texts. The metro has them at every station and a few
- * train stations do; where any departure lacks one, the mode stays a plain list.
+ * [settings]. Modes with nothing left to show are dropped. The cap counts each direction for
+ * itself, so a busy one cannot push the other off the list.
  */
 fun List<Departure>.groupedByMode(settings: SanntidSettings): List<ModeGroup> {
-    val max = settings.departuresPerDirection
     val reachable = filter { it.mode !in settings.hiddenModes && it.minutesToDeparture >= settings.walkMinutes }
     return TransportMode.entries.mapNotNull { mode ->
-        val deps = reachable.filter { it.mode == mode }.sortedBy { it.minutesToDeparture }
-        when {
-            deps.isEmpty() -> null
-            settings.showDirections && deps.all { it.directionText != null } -> ModeGroup(
-                mode,
-                deps.groupBy { it.directionText }
-                    .toList()
-                    .sortedBy { (_, list) -> list.minOf { it.platform } }
-                    .map { (text, list) ->
-                        DirectionSection(
-                            directionText = text,
-                            platform = list.map { it.platform }.distinct().singleOrNull()?.takeIf { it.isNotBlank() },
-                            departures = list.take(max),
-                        )
-                    },
-            )
-            else -> ModeGroup(
-                mode,
-                listOf(
-                    DirectionSection(
-                        directionText = null,
-                        platform = null,
-                        departures = deps.groupBy { it.directionType }.values
-                            .flatMap { it.take(max) }
-                            // the clock settles departures within the same whole minute
-                            .sortedWith(compareBy({ it.minutesToDeparture }, { it.clock })),
-                    ),
-                ),
-            )
-        }
+        reachable.filter { it.mode == mode }
+            .sortedBy { it.minutesToDeparture }
+            .groupBy { it.directionText ?: it.directionType }.values
+            .flatMap { it.take(settings.departuresPerDirection) }
+            // the clock settles departures within the same whole minute
+            .sortedWith(compareBy({ it.minutesToDeparture }, { it.clock }))
+            .takeIf { it.isNotEmpty() }
+            ?.let { ModeGroup(mode, it) }
     }
 }
 

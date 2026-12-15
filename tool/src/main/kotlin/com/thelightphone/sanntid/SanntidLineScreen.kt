@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.ui.LightBarButton
@@ -31,7 +32,11 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 
 private const val STOP_ROW_UNITS = 2.2f
+private const val VEHICLE_ROW_UNITS = 1.2f
 private const val TRACK_UNITS = 1.6f
+
+/** More stops than this before yours, and the approach line skips the first of them. */
+private const val APPROACH_STOPS = 5
 
 /**
  * One line in one direction, hours ahead. With live position on, the tapped departure sits at
@@ -84,7 +89,7 @@ internal fun LineDeparturesContent(
             }
             departures.forEach { departure ->
                 LightText(
-                    text = formatDepartureDetail(departure, strings),
+                    text = formatDepartureDetail(departure, strings, shortDelay = true),
                     variant = LightTextVariant.Copy,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -114,25 +119,43 @@ private fun FollowedDeparture(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            LightText(
-                // Once it has left, "now" would be wrong: the clock alone stays true.
-                text = if (trip?.hasLeftYourStop == true) {
-                    formatDepartureTime(mode.followed, strings)
-                } else {
-                    formatDepartureDetail(mode.followed, strings, showPlatform = settings.showDirections)
-                },
-                variant = LightTextVariant.Copy,
-            )
+            val cancelled = mode.followed.cancelled || trip?.position is TripPosition.Cancelled
+            // Once it has left, "now" would be wrong: the clock stays true.
+            val minutes = formatMinutes(mode.followed, strings).takeIf { it.isNotBlank() && trip?.hasLeftYourStop != true }
             LightText(
                 text = when {
-                    trip != null -> formatTripPosition(trip, strings)
-                    mode.tripFailed -> strings.noLivePosition
-                    else -> strings.loadingPosition
+                    cancelled -> strings.cancelled
+                    minutes != null -> minutes
+                    else -> formatDepartureTime(mode.followed, strings)
                 },
-                variant = LightTextVariant.Copy,
+                variant = LightTextVariant.Heading,
             )
-            trip?.let { formatStopsAway(it, strings) }?.let {
-                LightText(text = it, variant = LightTextVariant.Detail, lighten = true)
+            if (!cancelled && minutes != null) {
+                LightText(
+                    text = formatDepartureDetail(
+                        mode.followed,
+                        strings,
+                        showPlatform = settings.showPlatforms,
+                        showMinutes = false,
+                    ),
+                    variant = LightTextVariant.Detail,
+                    lighten = true,
+                )
+            }
+            if (!cancelled) {
+                trip?.let { ApproachLine(it) }
+                LightText(
+                    text = when {
+                        trip != null -> formatTripPosition(trip, strings)
+                        mode.tripFailed -> strings.noLivePosition
+                        else -> strings.loadingPosition
+                    },
+                    variant = LightTextVariant.Detail,
+                    modifier = Modifier.padding(top = 0.25f.gridUnitsAsDp()),
+                )
+                trip?.let { formatStopsAway(it, strings) }?.let {
+                    LightText(text = it, variant = LightTextVariant.Detail, lighten = true)
+                }
             }
         }
         if (canOpen) {
@@ -143,6 +166,48 @@ private fun FollowedDeparture(
             )
         }
     }
+}
+
+/**
+ * The vehicle on its way to your stop, the ring at the end. Nothing is drawn unless it is on
+ * the move towards you. A long way off, a dashed stretch stands for the stops left out.
+ */
+@Composable
+private fun ApproachLine(trip: Trip) {
+    val away = trip.stopsAway ?: return
+    if (away < 1) return
+    val between = trip.position is TripPosition.After
+    val skips = away > APPROACH_STOPS
+    val steps = if (skips) APPROACH_STOPS else away
+    val colour = LightThemeTokens.colors.content
+    val background = LightThemeTokens.colors.background
+    Box(
+        modifier = Modifier
+            .padding(top = 0.5f.gridUnitsAsDp())
+            .fillMaxWidth(0.85f)
+            .height(1f.gridUnitsAsDp())
+            .drawBehind {
+                val unit = size.height
+                val y = size.height / 2
+                val stroke = unit * 0.08f
+                val left = unit * 0.45f
+                val step = (size.width - 2 * left) / steps
+                fun at(position: Float) = Offset(left + step * position, y)
+                val dashes = PathEffect.dashPathEffect(floatArrayOf(unit * 0.2f, unit * 0.2f))
+                drawLine(colour, at(0f), at(1f), stroke, pathEffect = dashes.takeIf { skips })
+                if (steps > 1) drawLine(colour, at(1f), at(steps.toFloat()), stroke)
+                if (between) drawCircle(colour, unit * 0.14f, at(0f))
+                for (stop in 1 until steps) {
+                    drawCircle(background, unit * 0.2f, at(stop.toFloat()))
+                    drawCircle(colour, unit * 0.2f, at(stop.toFloat()), style = Stroke(stroke))
+                }
+                val yours = at(steps.toFloat())
+                drawCircle(background, unit * 0.4f, yours)
+                drawCircle(colour, unit * 0.4f, yours, style = Stroke(stroke))
+                drawCircle(colour, unit * 0.17f, yours)
+                drawCircle(colour, unit * 0.36f, at(if (between) 0.5f else 0f))
+            },
+    )
 }
 
 /**
@@ -215,7 +280,6 @@ internal fun TripContent(
                     val time = stop.expected?.let { (if (stop.realtime) "" else "~") + osloClock(it) }
                     val notes = listOfNotNull(
                         strings.yourStop.takeIf { index == trip.yourIndex },
-                        strings.aboutHere.takeIf { here && index != trip.yourIndex },
                         strings.cancelled.takeIf { stop.cancelled },
                         time,
                     )
@@ -229,9 +293,7 @@ internal fun TripContent(
                     )
                 }
                 if ((trip.position as? TripPosition.After)?.index == index) {
-                    TrackRow(lineAbove = true, lineBelow = true, marker = Marker.Vehicle) {
-                        LightText(text = strings.aboutHere, variant = LightTextVariant.Detail)
-                    }
+                    TrackRow(lineAbove = true, lineBelow = true, marker = Marker.Vehicle, units = VEHICLE_ROW_UNITS) {}
                 }
             }
         }
@@ -247,12 +309,13 @@ private fun TrackRow(
     lineAbove: Boolean,
     lineBelow: Boolean,
     marker: Marker,
+    units: Float = STOP_ROW_UNITS,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colour = LightThemeTokens.colors.content
     val background = LightThemeTokens.colors.background
     Row(
-        modifier = Modifier.fillMaxWidth().height(STOP_ROW_UNITS.gridUnitsAsDp()),
+        modifier = Modifier.fillMaxWidth().height(units.gridUnitsAsDp()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

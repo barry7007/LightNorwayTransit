@@ -61,23 +61,27 @@ interface SanntidStrings {
     val now: String
 
     val settings: String
-    val showDirections: String
+    val showPlatforms: String
     val livePosition: String
     val departuresPerDirection: String
     val walkTime: String
     val showModes: String
     val off: String
+    val on: String
+    val show: String
+    val hide: String
+    val livePositionDetail: String
+    val walkTimeDetail: String
+    val allModes: String
+    fun someModes(shown: Int, all: Int): String
     val allHidden: String
     val moreDepartures: String
     val loadingPosition: String
     val noLivePosition: String
     val tripFinished: String
     val hasLeft: String
-    val aboutHere: String
     val yourStop: String
 
-    /** [target] is Entur's Norwegian text after "Retning": "øst", "Majorstuen", "sentrum". */
-    fun direction(target: String): String
     fun platform(mode: TransportMode, code: String): String
     fun notStarted(clock: String): String
     fun atStop(stop: String): String
@@ -133,22 +137,27 @@ internal object NbStrings : SanntidStrings {
     override val now = "nå"
 
     override val settings = "Innstillinger"
-    override val showDirections = "Retning og spor"
+    override val showPlatforms = "Spor og plattform"
     override val livePosition = "Live-posisjon"
     override val departuresPerDirection = "Avganger per retning"
     override val walkTime = "Gangtid"
-    override val showModes = "VIS"
+    override val showModes = "Transport"
     override val off = "Av"
+    override val on = "På"
+    override val show = "Vis"
+    override val hide = "Skjul"
+    override val livePositionDetail = "Trykk på en avgang for å se hvor den er."
+    override val walkTimeDetail = "Skjuler avganger du ikke rekker."
+    override val allModes = "Alle"
+    override fun someModes(shown: Int, all: Int) = "$shown av $all"
     override val allHidden = "Alle avganger er skjult av innstillingene."
     override val moreDepartures = "FLERE AVGANGER"
     override val loadingPosition = "Finner posisjon…"
     override val noLivePosition = "Ingen live-posisjon"
     override val tripFinished = "Framme på endestoppet"
     override val hasLeft = "Har gått fra stoppet ditt"
-    override val aboutHere = "omtrent her"
     override val yourStop = "ditt stopp"
 
-    override fun direction(target: String) = "Retning $target"
     override fun platform(mode: TransportMode, code: String) = when (mode) {
         TransportMode.Metro, TransportMode.Rail -> "spor $code"
         else -> "plattform $code"
@@ -216,29 +225,27 @@ internal object EnStrings : SanntidStrings {
     override val now = "now"
 
     override val settings = "Settings"
-    override val showDirections = "Direction and platform"
+    override val showPlatforms = "Platform"
     override val livePosition = "Live position"
     override val departuresPerDirection = "Departures per direction"
     override val walkTime = "Walking time"
-    override val showModes = "SHOW"
+    override val showModes = "Transport"
     override val off = "Off"
+    override val on = "On"
+    override val show = "Show"
+    override val hide = "Hide"
+    override val livePositionDetail = "Tap a departure to see where it is."
+    override val walkTimeDetail = "Hides departures you cannot reach."
+    override val allModes = "All"
+    override fun someModes(shown: Int, all: Int) = "$shown of $all"
     override val allHidden = "Your settings hide every departure here."
     override val moreDepartures = "MORE DEPARTURES"
     override val loadingPosition = "Finding position…"
     override val noLivePosition = "No live position"
     override val tripFinished = "At its last stop"
     override val hasLeft = "Has left your stop"
-    override val aboutHere = "about here"
     override val yourStop = "your stop"
 
-    override fun direction(target: String) = when (target.lowercase()) {
-        "øst" -> "Eastbound"
-        "vest" -> "Westbound"
-        "nord" -> "Northbound"
-        "sør" -> "Southbound"
-        "sentrum" -> "Towards city centre"
-        else -> "Towards $target"
-    }
     override fun platform(mode: TransportMode, code: String) = when (mode) {
         TransportMode.Metro, TransportMode.Rail -> "platform $code"
         else -> "stop $code"

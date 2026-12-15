@@ -8,8 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 
 /** What the Settings page can change, apart from the language (see [AppLanguage]). */
 data class SanntidSettings(
-    /** Metro grouped by direction (east/west), platform or track on every row. */
-    val showDirections: Boolean = true,
+    /** Platform, track or stop letter at the end of every departure. */
+    val showPlatforms: Boolean = true,
     /** Where the vehicle is, on the page that opens when a departure is tapped. */
     val livePosition: Boolean = true,
     val departuresPerDirection: Int = 8,
@@ -17,16 +17,11 @@ data class SanntidSettings(
     /** Departures sooner than this are left out of the stop's list. 0 = show all. */
     val walkMinutes: Int = 0,
 ) {
-    fun nextDepartureCount(): SanntidSettings =
-        copy(departuresPerDirection = DEPARTURE_COUNTS.after(departuresPerDirection))
-
-    fun nextWalk(): SanntidSettings = copy(walkMinutes = WALK_MINUTES.after(walkMinutes))
-
     fun toggleMode(mode: TransportMode): SanntidSettings =
         copy(hiddenModes = if (mode in hiddenModes) hiddenModes - mode else hiddenModes + mode)
 
     internal fun writeTo(prefs: MutablePreferences) {
-        prefs[DIRECTIONS] = showDirections
+        prefs[PLATFORMS] = showPlatforms
         prefs[LIVE] = livePosition
         prefs[COUNT] = departuresPerDirection
         prefs[HIDDEN] = hiddenModes.joinToString(",") { it.enturCode }
@@ -37,7 +32,7 @@ data class SanntidSettings(
         val DEPARTURE_COUNTS = listOf(4, 8, 12)
         val WALK_MINUTES = listOf(0, 2, 4, 6, 8, 10, 15)
 
-        private val DIRECTIONS = booleanPreferencesKey("show_directions")
+        private val PLATFORMS = booleanPreferencesKey("show_platforms")
         private val LIVE = booleanPreferencesKey("live_position")
         private val COUNT = intPreferencesKey("departures_per_direction")
         private val HIDDEN = stringPreferencesKey("hidden_modes")
@@ -46,7 +41,7 @@ data class SanntidSettings(
         internal fun from(prefs: Preferences): SanntidSettings {
             val default = SanntidSettings()
             return SanntidSettings(
-                showDirections = prefs[DIRECTIONS] ?: default.showDirections,
+                showPlatforms = prefs[PLATFORMS] ?: default.showPlatforms,
                 livePosition = prefs[LIVE] ?: default.livePosition,
                 departuresPerDirection = prefs[COUNT]?.takeIf { it in DEPARTURE_COUNTS }
                     ?: default.departuresPerDirection,
@@ -57,5 +52,5 @@ data class SanntidSettings(
     }
 }
 
-/** The option after [current], going round; the first when [current] is not one of them. */
-private fun List<Int>.after(current: Int): Int = this[(indexOf(current) + 1) % size]
+/** The settings, each with its own page of options. */
+enum class SettingChoice { Platforms, LivePosition, Departures, WalkTime, Language, Modes }

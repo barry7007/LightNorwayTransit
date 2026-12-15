@@ -59,24 +59,20 @@ class SanntidLogicTest {
         assertEquals(TripPosition.Cancelled, tripOf(stops(1).map { it.copy(cancelled = it.order == 3) }, 3, now).position)
     }
 
-    @Test fun metroIsGroupedByDirection() {
-        val groups = listOf(
+    @Test fun metroIsOneListByTimeWithTheTrackLast() {
+        val deps = listOf(
             dep(TransportMode.Metro, 3, "Retning vest", "2"),
-            dep(TransportMode.Metro, 1, "Retning øst", "1"),
-            dep(TransportMode.Metro, 5, "Retning øst", "1"),
-        ).groupedByMode(SanntidSettings())
-        assertEquals(listOf("Retning øst", "Retning vest"), groups.single().sections.map { it.directionText })
-        assertEquals("Retning øst  ·  spor 1", formatSectionHeading(groups[0].sections[0], TransportMode.Metro, NbStrings))
-        assertEquals("Eastbound  ·  platform 1", formatSectionHeading(groups[0].sections[0], TransportMode.Metro, EnStrings))
+            dep(TransportMode.Metro, 1, "Retning øst", "1").copy(delayMinutes = 1),
+        ).groupedByMode(SanntidSettings()).single().departures
+        assertEquals(listOf(1L, 3L), deps.map { it.minutesToDeparture })
+        assertEquals("12:00  ·  1 min  ·  +1 min forsinket  ·  spor 1", formatDepartureDetail(deps[0], NbStrings, showPlatform = true))
+        assertEquals("12:00  ·  1 min  ·  +1 min", formatDepartureDetail(deps[0], NbStrings, shortDelay = true))
     }
 
-    @Test fun twoPlatformsForOneDirectionStayOnTheRows() {
-        val section = listOf(
-            dep(TransportMode.Rail, 1, "tog retning Drammen", "1"),
-            dep(TransportMode.Rail, 2, "tog retning Drammen", "2"),
-        ).groupedByMode(SanntidSettings()).single().sections.single()
-        assertNull(section.platform)
-        assertEquals("Retning Drammen", formatSectionHeading(section, TransportMode.Rail, NbStrings))
+    @Test fun metroCapCountsPlatformDirections() {
+        val deps = (0L..9L).flatMap { listOf(dep(TransportMode.Metro, it, "Retning øst"), dep(TransportMode.Metro, it, "Retning vest")) }
+        val shown = deps.groupedByMode(SanntidSettings(departuresPerDirection = 4)).single().departures
+        assertEquals(mapOf<String?, Int>("Retning øst" to 4, "Retning vest" to 4), shown.groupingBy { it.directionText }.eachCount())
     }
 
     @Test fun settingsLimitTheList() {
@@ -85,7 +81,7 @@ class SanntidLogicTest {
         } + dep(TransportMode.Tram, 4)
         val four = SanntidSettings(departuresPerDirection = 4, walkMinutes = 6, hiddenModes = setOf(TransportMode.Tram))
         val bus = many.groupedByMode(four).single()
-        assertEquals(listOf(6L, 6L, 7L, 7L, 8L, 8L, 9L, 9L), bus.sections.single().departures.map { it.minutesToDeparture })
+        assertEquals(listOf(6L, 6L, 7L, 7L, 8L, 8L, 9L, 9L), bus.departures.map { it.minutesToDeparture })
         assertTrue(many.groupedByMode(SanntidSettings(hiddenModes = TransportMode.entries.toSet())).isEmpty())
     }
 
@@ -93,18 +89,7 @@ class SanntidLogicTest {
         val list = listOf(
             dep(TransportMode.Bus, 9, type = "outbound").copy(clock = "19:36"),
             dep(TransportMode.Bus, 9, type = "inbound").copy(clock = "19:35"),
-        ).groupedByMode(SanntidSettings()).single().sections.single().departures
+        ).groupedByMode(SanntidSettings()).single().departures
         assertEquals(listOf("19:35", "19:36"), list.map { it.clock })
-    }
-
-    @Test fun directionsOffIsOnePlainList() {
-        val section = listOf(dep(TransportMode.Metro, 1, "Retning øst")).groupedByMode(SanntidSettings(showDirections = false))
-            .single().sections.single()
-        assertNull(formatSectionHeading(section, TransportMode.Metro, NbStrings))
-    }
-
-    @Test fun valuesStepAround() {
-        assertEquals(4, SanntidSettings(departuresPerDirection = 12).nextDepartureCount().departuresPerDirection)
-        assertEquals(0, SanntidSettings(walkMinutes = 15).nextWalk().walkMinutes)
     }
 }

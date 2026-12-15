@@ -130,10 +130,12 @@ class SanntidHomeScreen(sealedActivity: SealedLightActivity) :
 
                     is SanntidScreenMode.Settings -> {
                         SettingsContent(
+                            choice = mode.choice,
                             settings = state.settings,
                             language = state.language,
                             onChange = viewModel::changeSettings,
-                            onToggleLanguage = viewModel::toggleLanguage,
+                            onSetLanguage = viewModel::setLanguage,
+                            onOpen = viewModel::openSettings,
                             onBack = viewModel::openStopPicker,
                             strings = strings,
                         )
@@ -155,7 +157,7 @@ class SanntidHomeScreen(sealedActivity: SealedLightActivity) :
                                     coordinates = nearMe::coordinates,
                                 )
                             },
-                            onSettings = viewModel::openSettings,
+                            onSettings = { viewModel.openSettings() },
                             strings = strings,
                         )
                     }
@@ -451,7 +453,7 @@ private fun DeparturesContent(
                     )
                 }
                 groups.forEach { group ->
-                    ModeSection(group, settings.showDirections, onSelectLine, strings)
+                    ModeSection(group, settings.showPlatforms, onSelectLine, strings)
                 }
             }
         }
@@ -490,23 +492,13 @@ private fun ModeSection(
             text = strings.modeLabel(group.mode),
             variant = LightTextVariant.Heading,
         )
-        group.sections.forEach { section ->
-            formatSectionHeading(section, group.mode, strings)?.let { heading ->
-                LightText(
-                    text = heading,
-                    variant = LightTextVariant.Detail,
-                    modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp(), bottom = 0.1f.gridUnitsAsDp()),
-                )
-            }
-            section.departures.forEach { departure ->
-                DepartureRow(
-                    departure = departure,
-                    // Not repeated on every row when the heading already says it.
-                    showPlatform = showPlatforms && section.platform == null,
-                    strings = strings,
-                    onClick = { onSelectLine(departure) },
-                )
-            }
+        group.departures.forEach { departure ->
+            DepartureRow(
+                departure = departure,
+                showPlatform = showPlatforms,
+                strings = strings,
+                onClick = { onSelectLine(departure) },
+            )
         }
     }
 }

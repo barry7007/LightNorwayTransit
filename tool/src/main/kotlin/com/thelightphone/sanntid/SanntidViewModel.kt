@@ -49,7 +49,8 @@ sealed class SanntidScreenMode {
         val showTrip: Boolean = false,
     ) : SanntidScreenMode()
 
-    data object Settings : SanntidScreenMode()
+    /** The settings list, or the options of one of them. */
+    data class Settings(val choice: SettingChoice? = null) : SanntidScreenMode()
 
     /** The "BYTT STED" chooser: favourites first, then the two ways of finding a new stop. */
     data object StopPicker : SanntidScreenMode()
@@ -479,8 +480,8 @@ class SanntidViewModel(
 
     // ── Settings ────────────────────────────────────────────────────────────────
 
-    fun openSettings() {
-        _uiState.update { it.copy(mode = SanntidScreenMode.Settings, errorModal = null) }
+    fun openSettings(choice: SettingChoice? = null) {
+        _uiState.update { it.copy(mode = SanntidScreenMode.Settings(choice), errorModal = null) }
     }
 
     fun changeSettings(change: (SanntidSettings) -> SanntidSettings) {
@@ -490,15 +491,10 @@ class SanntidViewModel(
         }
     }
 
-    /** Cycles to the next available language and persists it. */
-    fun toggleLanguage() {
-        viewModelScope.launch(Dispatchers.IO + apiExceptionHandler) {
-            val entries = AppLanguage.entries
-            val next = entries[(entries.indexOf(_uiState.value.language) + 1) % entries.size]
-            runCatching {
-                dataStore.edit { prefs -> prefs[SanntidPreferences.LANGUAGE] = next.code }
-            }
-            updateState { it.copy(language = next) }
+    fun setLanguage(language: AppLanguage) {
+        _uiState.update { it.copy(language = language) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { dataStore.edit { prefs -> prefs[SanntidPreferences.LANGUAGE] = language.code } }
         }
     }
 
