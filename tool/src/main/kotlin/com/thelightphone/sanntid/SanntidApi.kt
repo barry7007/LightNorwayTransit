@@ -83,6 +83,8 @@ internal data class StopPlaceNode(
 
 @Serializable
 internal data class EstimatedCall(
+    val date: String? = null,
+    val stopPositionInPattern: Int? = null,
     val aimedDepartureTime: String? = null,
     val expectedDepartureTime: String? = null,
     val realtime: Boolean = true,
@@ -105,19 +107,49 @@ internal data class MultilingualString(val value: String = "")
 internal data class Quay(
     val id: String = "",
     val name: String = "",
+    val publicCode: String? = null,
+    val description: String? = null,
 )
 
 @Serializable
 internal data class DestinationDisplay(val frontText: String = "")
 
 @Serializable
-internal data class ServiceJourney(val line: Line? = null)
+internal data class ServiceJourney(
+    val id: String? = null,
+    val directionType: String? = null,
+    val line: Line? = null,
+)
 
 @Serializable
 internal data class Line(
     val id: String? = null,
     val publicCode: String? = null,
     val transportMode: String? = null,
+)
+
+// ── One vehicle journey ─────────────────────────────────────────────────────────
+
+@Serializable
+internal data class TripResponse(val data: TripData? = null)
+
+@Serializable
+internal data class TripData(val serviceJourney: TripJourney? = null)
+
+@Serializable
+internal data class TripJourney(val estimatedCalls: List<TripCall> = emptyList())
+
+@Serializable
+internal data class TripCall(
+    val stopPositionInPattern: Int = -1,
+    val aimedDepartureTime: String? = null,
+    val expectedDepartureTime: String? = null,
+    val expectedArrivalTime: String? = null,
+    val actualArrivalTime: String? = null,
+    val actualDepartureTime: String? = null,
+    val realtime: Boolean = false,
+    val cancellation: Boolean = false,
+    val quay: Quay? = null,
 )
 
 // ── API client ────────────────────────────────────────────────────────────────
@@ -215,8 +247,8 @@ internal class SanntidApi {
     }
 
     /**
-     * Fetches departures for a stop place. Queries broadly (150 departures over a
-     * 7200s window) and does all filtering/sorting client-side, per spec.
+     * Fetches departures for a stop place. Queries broadly (400 departures over a
+     * 7200s window; 150 reached only 45 minutes ahead at Jernbanetorget) and does all filtering/sorting client-side, per spec.
      */
     suspend fun fetchDepartures(stopPlaceId: String): Result<List<Departure>> =
         queryDepartures(departuresQuery(stopPlaceId))
@@ -235,6 +267,21 @@ internal class SanntidApi {
                 lineId = lineId,
             ),
         )
+
+    /** Every stop of the journey [departure] belongs to, with what has been reported so far. */
+    suspend fun fetchTrip(departure: Departure): Result<Trip> = runCatching {
+        val response = client.post(JOURNEY_PLANNER_URL) {
+            header("ET-Client-Name", CLIENT_NAME)
+            contentType(ContentType.Application.Json)
+            setBody(GraphQlRequest(tripQuery(departure.journeyId, departure.serviceDate)))
+        }
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException("Journey Planner HTTP ${response.status.value}: ${response.bodyAsText().take(500)}")
+        }
+        val parsed: TripResponse = response.body()
+        val calls = parsed.data?.serviceJourney?.estimatedCalls.orEmpty()
+        tripOf(calls.mapIndexed { i, call -> call.toTripStop(isLast = i == calls.lastIndex) }, departure.stopOrder, Instant.now())
+    }
 
     private suspend fun queryDepartures(query: String): Result<List<Departure>> = runCatching {
         val response = client.post(JOURNEY_PLANNER_URL) {
@@ -282,8 +329,40 @@ private fun EstimatedCall.toDeparture(now: Instant): Departure? {
         cancelled = cancellation,
         hasSituations = situations.isNotEmpty(),
         delayMinutes = delay,
+        platform = quay?.publicCode?.trim().orEmpty(),
+        directionText = quay?.description?.trim()?.takeIf { it.contains("retning ", ignoreCase = true) },
+        directionType = serviceJourney?.directionType.orEmpty(),
+        journeyId = serviceJourney?.id.orEmpty(),
+        serviceDate = date.orEmpty(),
+        stopOrder = stopPositionInPattern ?: -1,
     )
 }
+
+private fun TripCall.toTripStop(isLast: Boolean) = TripStop(
+    order = stopPositionInPattern,
+    name = quay?.name.orEmpty(),
+    expected = (if (isLast) expectedArrivalTime else expectedDepartureTime)?.let { parseInstant(it) },
+    aimed = aimedDepartureTime?.let { parseInstant(it) },
+    arrived = actualArrivalTime != null,
+    departed = actualDepartureTime != null,
+    realtime = realtime,
+    cancelled = cancellation,
+)
+
+/** The same departure with the time the trip now reports for this stop. */
+internal fun Departure.updatedFrom(trip: Trip, now: Instant = Instant.now()): Departure {
+    val stop = trip.yourStop ?: return this
+    val expected = stop.expected ?: return this
+    return copy(
+        clock = osloClock(expected),
+        minutesToDeparture = Duration.between(now, expected).toMinutes().coerceAtLeast(0),
+        realtime = stop.realtime,
+        cancelled = stop.cancelled,
+        delayMinutes = stop.aimed?.let { Duration.between(it, expected).toMinutes() } ?: delayMinutes,
+    )
+}
+
+internal fun osloClock(time: Instant): String = time.atZone(OSLO_ZONE).format(CLOCK_FORMAT)
 
 private fun parseInstant(iso: String): Instant? =
     runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
@@ -294,7 +373,7 @@ private const val LINE_DEPARTURE_COUNT = 60   // shared by every direction of th
 private fun departuresQuery(
     stopPlaceId: String,
     timeRangeSeconds: Int = 7200,
-    count: Int = 150,
+    count: Int = 400,
     lineId: String? = null,
 ): String {
     val lineFilter = lineId?.let { ", whiteListed: { lines: [\"$it\"] }" }.orEmpty()
@@ -302,14 +381,18 @@ private fun departuresQuery(
 {
   stopPlace(id: "$stopPlaceId") {
     estimatedCalls(timeRange: $timeRangeSeconds, numberOfDepartures: $count$lineFilter) {
+      date
+      stopPositionInPattern
       aimedDepartureTime
       expectedDepartureTime
       realtime
       cancellation
       situations { summary { value } }
-      quay { id name }
+      quay { id name publicCode description }
       destinationDisplay { frontText }
       serviceJourney {
+        id
+        directionType
         line { id publicCode transportMode }
       }
     }
@@ -317,3 +400,21 @@ private fun departuresQuery(
 }
 """.trimIndent()
 }
+
+private fun tripQuery(journeyId: String, date: String): String = """
+{
+  serviceJourney(id: "$journeyId") {
+    estimatedCalls(date: "$date") {
+      stopPositionInPattern
+      aimedDepartureTime
+      expectedDepartureTime
+      expectedArrivalTime
+      actualArrivalTime
+      actualDepartureTime
+      realtime
+      cancellation
+      quay { name }
+    }
+  }
+}
+""".trimIndent()

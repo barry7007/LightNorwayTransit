@@ -8,6 +8,9 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SimpleLightScreen
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +32,8 @@ sealed class SanntidScreenMode {
     data class Departures(
         val stop: StopPlace,
         val groups: List<ModeGroup>,
+        /** The stop has departures, but the settings hide every one of them. */
+        val allHidden: Boolean = false,
     ) : SanntidScreenMode()
 
     /** One line in one direction, tapped from [Departures]. [line] is the tapped row. */
@@ -36,7 +41,15 @@ sealed class SanntidScreenMode {
         val stop: StopPlace,
         val line: Departure,
         val departures: List<Departure>,
+        /** The departure followed live: the tapped row until another one is tapped. */
+        val followed: Departure = line,
+        val trip: Trip? = null,
+        val tripFailed: Boolean = false,
+        /** The whole line with the vehicle on it, opened from the status at the top. */
+        val showTrip: Boolean = false,
     ) : SanntidScreenMode()
+
+    data object Settings : SanntidScreenMode()
 
     /** The "BYTT STED" chooser: favourites first, then the two ways of finding a new stop. */
     data object StopPicker : SanntidScreenMode()
@@ -51,11 +64,15 @@ data class SanntidUiState(
     val errorModal: String? = null,
     val favourites: List<StopPlace> = emptyList(),
     val language: AppLanguage = AppLanguage.Default,
+    val settings: SanntidSettings = SanntidSettings(),
 ) {
     val strings: SanntidStrings get() = stringsFor(language)
 }
 
 private const val LOG_TAG = "Sanntid"
+
+/** How often a followed departure is asked for while its page is open. */
+private const val FOLLOW_INTERVAL_MS = 30_000L
 
 
 class SanntidViewModel(
@@ -70,6 +87,7 @@ class SanntidViewModel(
     /** Uncapped result of the last stop-wide fetch: the line page opens from it instantly. */
     private var lastDepartures: List<Departure> = emptyList()
     private var skipRefreshOnNextScreenShow = true
+    private var followJob: Job? = null
 
     private val apiExceptionHandler = CoroutineExceptionHandler { _, error ->
         viewModelScope.launch(Dispatchers.Main) { showApiFailure(error) }
@@ -89,6 +107,16 @@ class SanntidViewModel(
             return
         }
         resetToMainScreen()
+    }
+
+    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+        super.onScreenHide(screen)
+        stopFollowing()
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        stopFollowing()
     }
 
     /**
@@ -147,7 +175,7 @@ class SanntidViewModel(
         val prefs = dataStore.data.first()
         val stored = decodeFavourites(prefs[SanntidPreferences.FAVOURITES])
         val language = AppLanguage.fromCode(prefs[SanntidPreferences.LANGUAGE])
-        updateState { it.copy(favourites = stored, language = language) }
+        updateState { it.copy(favourites = stored, language = language, settings = SanntidSettings.from(prefs)) }
 
         val id = prefs[SanntidPreferences.STOP_ID]
         val name = prefs[SanntidPreferences.STOP_NAME]
@@ -169,13 +197,18 @@ class SanntidViewModel(
                 lastDepartures = departures
                 updateState {
                     it.copy(
-                        mode = SanntidScreenMode.Departures(stop, departures.groupedByMode()),
+                        mode = departuresMode(stop, it.settings),
                         canCancelSearch = true,
                     )
                 }
             },
             onFailure = { showApiFailure(it) },
         )
+    }
+
+    private fun departuresMode(stop: StopPlace, settings: SanntidSettings): SanntidScreenMode.Departures {
+        val groups = lastDepartures.groupedByMode(settings)
+        return SanntidScreenMode.Departures(stop, groups, allHidden = groups.isEmpty() && lastDepartures.isNotEmpty())
     }
 
     // ── Search ───────────────────────────────────────────────────────────────────
@@ -334,6 +367,7 @@ class SanntidViewModel(
         val mode = _uiState.value.mode
         if (mode is SanntidScreenMode.LineDepartures) {
             viewModelScope.launch(Dispatchers.IO + apiExceptionHandler) { refreshLine(mode.stop, mode.line) }
+            startFollowing()
             return
         }
         val stop = currentStop ?: return
@@ -357,6 +391,64 @@ class SanntidViewModel(
             )
         }
         viewModelScope.launch(Dispatchers.IO + apiExceptionHandler) { refreshLine(stop, line) }
+        startFollowing()
+    }
+
+    // ── Following one departure ─────────────────────────────────────────────────
+
+    /** Another departure of the same line, tapped further down the line page. */
+    fun follow(departure: Departure) {
+        updateLine { it.copy(followed = departure, trip = null, tripFailed = false) }
+        startFollowing()
+    }
+
+    fun openTrip() = updateLine { if (it.trip?.stops.isNullOrEmpty()) it else it.copy(showTrip = true) }
+
+    fun closeTrip() = updateLine { it.copy(showTrip = false) }
+
+    private fun updateLine(transform: (SanntidScreenMode.LineDepartures) -> SanntidScreenMode) {
+        _uiState.update { state ->
+            val mode = state.mode
+            if (mode is SanntidScreenMode.LineDepartures) state.copy(mode = transform(mode)) else state
+        }
+    }
+
+    /**
+     * Asks where the followed vehicle is, now and every [FOLLOW_INTERVAL_MS], until the page is
+     * left, the tool is hidden, or the journey is over. Failures stay quiet: the departures
+     * below are still right, and the next round tries again.
+     */
+    private fun startFollowing() {
+        stopFollowing()
+        val state = _uiState.value
+        val followed = (state.mode as? SanntidScreenMode.LineDepartures)?.followed ?: return
+        if (!state.settings.livePosition || followed.journeyId.isBlank()) return
+        followJob = viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                val result = api.fetchTrip(followed)
+                ensureActive()
+                result.exceptionOrNull()?.let { android.util.Log.w(LOG_TAG, "Trip failed: ${it.message}") }
+                val trip = result.getOrNull()
+                updateLine { mode ->
+                    when {
+                        mode.followed.journeyId != followed.journeyId -> mode
+                        trip != null -> mode.copy(
+                            followed = mode.followed.updatedFrom(trip),
+                            trip = trip,
+                            tripFailed = false,
+                        )
+                        else -> mode.copy(tripFailed = mode.trip == null)
+                    }
+                }
+                if (trip?.position is TripPosition.Finished || trip?.position is TripPosition.Cancelled) break
+                delay(FOLLOW_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopFollowing() {
+        followJob?.cancel()
+        followJob = null
     }
 
     private suspend fun refreshLine(stop: StopPlace, line: Departure) {
@@ -379,11 +471,23 @@ class SanntidViewModel(
 
     /** Back from a line: the stop's list as it was, then refreshed in place. */
     fun closeLine() {
+        stopFollowing()
         val stop = currentStop ?: return
-        _uiState.update {
-            it.copy(mode = SanntidScreenMode.Departures(stop, lastDepartures.groupedByMode()), errorModal = null)
-        }
+        _uiState.update { it.copy(mode = departuresMode(stop, it.settings), errorModal = null) }
         refresh()
+    }
+
+    // ── Settings ────────────────────────────────────────────────────────────────
+
+    fun openSettings() {
+        _uiState.update { it.copy(mode = SanntidScreenMode.Settings, errorModal = null) }
+    }
+
+    fun changeSettings(change: (SanntidSettings) -> SanntidSettings) {
+        _uiState.update { it.copy(settings = change(it.settings)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { dataStore.edit { prefs -> _uiState.value.settings.writeTo(prefs) } }
+        }
     }
 
     /** Cycles to the next available language and persists it. */
