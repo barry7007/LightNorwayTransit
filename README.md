@@ -6,9 +6,11 @@ Opens straight onto the stop you used last. Built with the
 [Light SDK](https://github.com/lightphone/light-sdk) over [Entur's](https://developer.entur.org)
 national APIs. It covers bus, tram, metro, train, coach and ferry, countrywide.
 
-| Departures | Live position | Service message |
-|---|---|---|
-| ![Departures](docs/screenshots/departures.png) | ![Live position](docs/screenshots/live-position.png) | ![Service message](docs/screenshots/service-message.png) |
+| Departures | Live position |
+|---|---|
+| ![Departures](docs/screenshots/departures.png) | ![Live position](docs/screenshots/live-position.png) |
+| **Whole line** | **Service message** |
+| ![Whole line](docs/screenshots/whole-line.png) | ![Service message](docs/screenshots/service-message.png) |
 
 ## Features
 
