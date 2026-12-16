@@ -10,6 +10,9 @@ national APIs. It covers bus, tram, metro, train, coach and ferry, countrywide.
 |---|---|---|
 | ![Departures](docs/screenshots/departures.png) | ![Change stop](docs/screenshots/change-stop.png) | ![Near me](docs/screenshots/near-me.png) |
 
+Pictures are from 1.0.0. Since then, departures also show the platform, and the settings have their
+own page.
+
 ## Features
 
 - Departures is the home screen, so there is no navigation to reach what you opened the app for
@@ -21,12 +24,13 @@ national APIs. It covers bus, tram, metro, train, coach and ferry, countrywide.
 - Live position: tap a departure to see which stops it is between and how many are left to yours,
   and tap again for the whole line. It is based on the stops the vehicle has reported, not GPS, so
   it can run a minute or so behind.
-- Settings for departures per direction, walking time and which transport to show
-- Norwegian or English, switchable in-app. Stop names come from Entur and stay Norwegian in both.
+- Settings, under Change stop: platforms and live position on or off, departures per direction,
+  walking time (hides departures you can't reach), and which transport to show
+- Norwegian or English, also in Settings. Stop names come from Entur and stay Norwegian in both.
 
 ## Install
 
-From Light's Tool Library. To sideload your own build instead, see [Building](#building). The APK
+From Light's Tool Library, which has the current version. To sideload your own build instead, see [Building](#building). The APK
 under Releases is the first version, 1.0.0, and lacks most of the above.
 
 ## Nær meg
