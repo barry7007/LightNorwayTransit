@@ -30,8 +30,8 @@ own page.
 
 ## Install
 
-From Light's Tool Library, which has the current version. To sideload your own build instead, see [Building](#building). The APK
-under Releases is the first version, 1.0.0, and lacks most of the above.
+From Light's Tool Library, which has the current version. To sideload your own build instead, see [Building](#building). There is
+also an APK under Releases, signed with the SDK's dev key, so it can't update a Tool Library install or the other way round.
 
 ## Nær meg
 
