@@ -460,7 +460,15 @@ class SanntidViewModel(
                     val mode = it.mode
                     // the user may have left the page while this was loading
                     if (mode is SanntidScreenMode.LineDepartures && mode.line == line) {
-                        it.copy(mode = mode.copy(departures = departures.filter { d -> d.sameLineAs(line) }))
+                        val fresh = departures.filter { d -> d.sameLineAs(line) }
+                        // the trip query has no service messages, so the followed one gets its here
+                        val notices = fresh.firstOrNull { d -> d.isSameJourneyAs(mode.followed) }?.notices
+                        it.copy(
+                            mode = mode.copy(
+                                departures = fresh,
+                                followed = notices?.let { n -> mode.followed.copy(notices = n) } ?: mode.followed,
+                            ),
+                        )
                     } else {
                         it
                     }

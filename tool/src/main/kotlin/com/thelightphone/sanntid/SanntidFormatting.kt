@@ -1,6 +1,6 @@
 package com.thelightphone.sanntid
 
-/** Flag appended to a departure that has active `situations` (avvik). */
+/** Flag appended to a departure that has active [Departure.notices] (avvik). */
 const val SITUATION_FLAG = "⚠"
 
 /**
@@ -56,7 +56,7 @@ fun formatDepartureDetail(
         if (showPlatform && departure.platform.isNotBlank()) {
             add(strings.platform(departure.mode, departure.platform))
         }
-        if (departure.hasSituations) add(SITUATION_FLAG)
+        if (departure.notices.isNotEmpty()) add(SITUATION_FLAG)
     }
     return parts.joinToString("  ·  ")
 }

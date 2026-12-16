@@ -19,7 +19,7 @@ class SanntidLogicTest {
     }
 
     private fun dep(mode: TransportMode, min: Long, direction: String? = null, platform: String = "1", type: String = "inbound") =
-        Departure(mode, "1", "L", "D", "12:00", min, true, false, false, 0, platform, direction, type)
+        Departure(mode, "1", "L", "D", "12:00", min, true, false, 0, platform, direction, type)
 
     @Test fun betweenStops() {
         val trip = tripOf(stops(1), 3, now)
@@ -91,5 +91,28 @@ class SanntidLogicTest {
             dep(TransportMode.Bus, 9, type = "inbound").copy(clock = "19:35"),
         ).groupedByMode(SanntidSettings()).single().departures
         assertEquals(listOf("19:35", "19:36"), list.map { it.clock })
+    }
+
+    @Test fun noticeFollowsTheLanguage() {
+        val notice = ServiceNotice(
+            summary = listOf(NoticeText("no", "Færre vogner"), NoticeText("en", "Fewer carriages")),
+            description = listOf(NoticeText("no", "Kort tog."), NoticeText("en", "Short train.")),
+            advice = listOf(NoticeText(null, "")),
+        )
+        assertEquals(listOf("Færre vogner", "Kort tog."), notice.paragraphs(AppLanguage.NB))
+        assertEquals(listOf("Fewer carriages", "Short train."), notice.paragraphs(AppLanguage.EN))
+    }
+
+    @Test fun noticeFallsBackAndDropsRepeats() {
+        val text = listOf(NoticeText("no", "Innstilt"))
+        assertEquals(listOf("Innstilt"), ServiceNotice(text, text).paragraphs(AppLanguage.EN))
+        assertTrue(ServiceNotice(emptyList()).paragraphs(AppLanguage.NB).isEmpty())
+    }
+
+    @Test fun flagOnlyWithNotices() {
+        val plain = dep(TransportMode.Rail, 3)
+        assertFalse(SITUATION_FLAG in formatDepartureDetail(plain, NbStrings))
+        val flagged = plain.copy(notices = listOf(ServiceNotice(listOf(NoticeText("no", "Innstilt")))))
+        assertTrue(formatDepartureDetail(flagged, NbStrings).endsWith(SITUATION_FLAG))
     }
 }

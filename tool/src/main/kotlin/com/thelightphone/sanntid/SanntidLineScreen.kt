@@ -40,12 +40,14 @@ private const val APPROACH_STOPS = 5
 
 /**
  * One line in one direction, hours ahead. With live position on, the tapped departure sits at
- * the top with where it is now, and tapping another one moves the status to that.
+ * the top with where it is now, and tapping another one moves the status to that. Its service
+ * messages are written out below it; with live position off, they open under the row itself.
  */
 @Composable
 internal fun LineDeparturesContent(
     mode: SanntidScreenMode.LineDepartures,
     settings: SanntidSettings,
+    language: AppLanguage,
     onFollow: (Departure) -> Unit,
     onOpenTrip: () -> Unit,
     onBack: () -> Unit,
@@ -76,6 +78,7 @@ internal fun LineDeparturesContent(
         ) {
             if (follow) {
                 FollowedDeparture(mode, settings, onOpenTrip, strings)
+                Notices(mode.followed.notices, language)
                 if (departures.isNotEmpty()) {
                     LightText(
                         text = strings.moreDepartures,
@@ -93,12 +96,36 @@ internal fun LineDeparturesContent(
                     variant = LightTextVariant.Copy,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .let { if (follow) it.lightClickable(onClick = { onFollow(departure) }) else it }
+                        .let {
+                            if (follow || departure.notices.isNotEmpty()) {
+                                it.lightClickable(onClick = { onFollow(departure) })
+                            } else {
+                                it
+                            }
+                        }
                         .padding(vertical = 0.4f.gridUnitsAsDp()),
                 )
+                if (!follow && departure.isSameJourneyAs(mode.followed)) Notices(departure.notices, language)
             }
         }
         RefreshBar(onRefresh, strings)
+    }
+}
+
+/** What the ⚠ is about: each message's headline, then the rest of it. */
+@Composable
+private fun Notices(notices: List<ServiceNotice>, language: AppLanguage) {
+    notices.map { it.paragraphs(language) }.filter { it.isNotEmpty() }.distinct().forEach { paragraphs ->
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 0.5f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp())) {
+            LightText(text = "$SITUATION_FLAG  ${paragraphs.first()}", variant = LightTextVariant.Copy)
+            paragraphs.drop(1).forEach {
+                LightText(
+                    text = it,
+                    variant = LightTextVariant.Detail,
+                    modifier = Modifier.padding(top = 0.25f.gridUnitsAsDp()),
+                )
+            }
+        }
     }
 }
 

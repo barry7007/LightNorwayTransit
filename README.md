@@ -19,7 +19,7 @@ own page.
 - Favourite stops, starred from the departures bar
 - **Nær meg**: nearest stops with distances (see below)
 - Search any stop in Norway, disambiguated by place ("Torshov, Oslo" vs "Torshov, Hamar")
-- Realtime: delays, cancellations, `⚠` for service messages, `~` for timetabled-only
+- Realtime: delays, cancellations, `⚠` for service messages (tap the departure to read them), `~` for timetabled-only
 - Platform, track or stop letter on each departure, where Entur has one
 - Live position: tap a departure to see which stops it is between and how many are left to yours,
   and tap again for the whole line. It is based on the stops the vehicle has reported, not GPS, so

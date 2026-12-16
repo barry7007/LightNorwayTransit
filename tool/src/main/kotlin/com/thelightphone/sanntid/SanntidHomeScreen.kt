@@ -119,6 +119,7 @@ class SanntidHomeScreen(sealedActivity: SealedLightActivity) :
                             LineDeparturesContent(
                                 mode = mode,
                                 settings = state.settings,
+                                language = state.language,
                                 onFollow = viewModel::follow,
                                 onOpenTrip = viewModel::openTrip,
                                 onBack = viewModel::closeLine,

@@ -62,7 +62,6 @@ data class Departure(
     /** false → aimed/timetabled only, shown with a ~ prefix. */
     val realtime: Boolean,
     val cancelled: Boolean,
-    val hasSituations: Boolean,
     /** expected − aimed, in whole minutes (0 when aimed is unknown). */
     val delayMinutes: Long,
     /** Platform, track or stop letter as signed ("1", "B"); blank if unknown. */
@@ -76,6 +75,8 @@ data class Departure(
     val journeyId: String = "",
     val serviceDate: String = "",
     val stopOrder: Int = -1,
+    /** Active service messages (avvik). */
+    val notices: List<ServiceNotice> = emptyList(),
 )
 
 /** Departures for one [TransportMode], already sorted and capped. */
@@ -107,3 +108,7 @@ fun List<Departure>.groupedByMode(settings: SanntidSettings): List<ModeGroup> {
 fun Departure.sameLineAs(other: Departure): Boolean =
     mode == other.mode && lineCode == other.lineCode && destination == other.destination &&
         (lineId.isBlank() || other.lineId.isBlank() || lineId == other.lineId)
+
+/** The very same vehicle journey, whatever its times say now. */
+fun Departure.isSameJourneyAs(other: Departure): Boolean =
+    journeyId.isNotBlank() && journeyId == other.journeyId && serviceDate == other.serviceDate

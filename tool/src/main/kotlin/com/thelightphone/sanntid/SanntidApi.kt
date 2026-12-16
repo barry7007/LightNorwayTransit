@@ -98,10 +98,12 @@ internal data class EstimatedCall(
 @Serializable
 internal data class Situation(
     val summary: List<MultilingualString> = emptyList(),
+    val description: List<MultilingualString> = emptyList(),
+    val advice: List<MultilingualString> = emptyList(),
 )
 
 @Serializable
-internal data class MultilingualString(val value: String = "")
+internal data class MultilingualString(val value: String? = null, val language: String? = null)
 
 @Serializable
 internal data class Quay(
@@ -327,7 +329,6 @@ private fun EstimatedCall.toDeparture(now: Instant): Departure? {
         minutesToDeparture = minutes,
         realtime = realtime,
         cancelled = cancellation,
-        hasSituations = situations.isNotEmpty(),
         delayMinutes = delay,
         platform = quay?.publicCode?.trim().orEmpty(),
         directionText = quay?.description?.trim()?.takeIf { it.contains("retning ", ignoreCase = true) },
@@ -335,8 +336,13 @@ private fun EstimatedCall.toDeparture(now: Instant): Departure? {
         journeyId = serviceJourney?.id.orEmpty(),
         serviceDate = date.orEmpty(),
         stopOrder = stopPositionInPattern ?: -1,
+        notices = situations.map { it.toNotice() }.distinct(),
     )
 }
+
+private fun Situation.toNotice() = ServiceNotice(summary.toTexts(), description.toTexts(), advice.toTexts())
+
+private fun List<MultilingualString>.toTexts() = map { NoticeText(it.language, it.value.orEmpty()) }
 
 private fun TripCall.toTripStop(isLast: Boolean) = TripStop(
     order = stopPositionInPattern,
@@ -387,7 +393,11 @@ private fun departuresQuery(
       expectedDepartureTime
       realtime
       cancellation
-      situations { summary { value } }
+      situations {
+        summary { value language }
+        description { value language }
+        advice { value language }
+      }
       quay { id name publicCode description }
       destinationDisplay { frontText }
       serviceJourney {
